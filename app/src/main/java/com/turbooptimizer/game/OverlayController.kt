@@ -43,6 +43,8 @@ class OverlayController(private val context: Context, private val onHideRequeste
     private var text: TextView? = null
     private var compact = false
     private var last: OverlayStats? = null
+    /** Texto que muestra ahora el panel. */
+    private var shown: String? = null
     /** Factor de escala del texto (1 = 11 sp). Se conserva mientras viva el controlador. */
     private var scale = 1f
 
@@ -161,21 +163,28 @@ class OverlayController(private val context: Context, private val onHideRequeste
         }
     }
 
+    /** Solo redibuja si algún valor mostrado cambió: setText fuerza medida y dibujo del panel. */
     fun update(stats: OverlayStats) {
+        if (stats == last) return
         last = stats
         render(stats)
     }
 
     private fun render(s: OverlayStats) {
         val tv = text ?: return
-        tv.text = if (compact) "FPS ${s.fps} · ${s.temp}"
+        val next = if (compact) "FPS ${s.fps} · ${s.temp}"
         else "FPS ${s.fps}   ${s.time}\nMín ${s.min}  Máx ${s.max}  Prom ${s.avg}\nTemp ${s.temp}  RAM ${s.ram}\nCPU ${s.cpu}  BAT ${s.battery}\nMedición: ${s.measure}"
+        // En modo compacto solo se ven FPS y temperatura: si no cambian, no se toca el TextView.
+        if (next == shown) return
+        shown = next
+        tv.text = next
     }
 
     fun hide() {
         root?.let { v -> runCatching { wm.removeViewImmediate(v) } }
         root = null
         text = null
+        shown = null
     }
 
     private companion object {

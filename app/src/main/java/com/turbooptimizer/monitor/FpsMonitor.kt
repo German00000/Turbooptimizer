@@ -237,8 +237,9 @@ class FpsMonitor(
             Diagnostics.w(TAG, "dumpsys SurfaceFlinger --latency falló en la capa del juego: $lastLatencyError")
             return null
         }
-        val presents = parseLatencyPresents(r.stdout)
-        val newest = presents.maxOrNull()
+        val presents = parseLatencyArray(r.stdout)
+        presents.sort()
+        val newest = presents.lastOrNull()
         if (newest == null) {
             lastLatencyError = "sin marcas de presentación válidas (${r.stdout.lines().size} líneas)"
             Diagnostics.d(TAG, "--latency '$layer': $lastLatencyError")
@@ -248,7 +249,7 @@ class FpsMonitor(
         if (track == null || track.newest != newest) presentTracks[layer] = PresentTrack(newest, nowNs)
         val changedAtNs = presentTracks.getValue(layer).changedAtNs
 
-        val fps = computeLatencyFps(presents)
+        val fps = computeLatencyFpsSorted(presents)
         if (fps == null) {
             lastLatencyError = "marcas insuficientes para calcular FPS (${presents.size})"
             Diagnostics.d(TAG, "--latency '$layer': $lastLatencyError")
@@ -320,13 +321,14 @@ class FpsMonitor(
         private const val SMOOTHING = 0.5f
         private const val MAX_CANDIDATES = 6
         private const val LOG_EVERY = 10
+        /** Filas típicas de `--latency` (SurfaceFlinger guarda 128 fotogramas). */
+        private const val LATENCY_ROWS_HINT = 128
         /** Sin cambios en la marca más reciente durante este intervalo, el juego no está presentando (0 FPS). */
         internal const val STALE_NS = 1_500_000_000L
         /** Ventana de cálculo de FPS, anclada a la marca más reciente. */
         internal const val WINDOW_NS = 2_000_000_000L
 
         private val PARCEL_INT = Regex("""Parcel\(\s*([0-9a-fA-F]{8})\b""")
-        private val LATENCY_ROW = Regex("""^(\d+)\s+(\d+)\s+(\d+)$""")
 
         /**
          * Texto corto para mostrar en lugar de un FPS cuando no hay valor. Nunca «N/D»: siempre explica
@@ -371,11 +373,57 @@ class FpsMonitor(
          * tres columnas separadas por espacios o tabuladores; se usa la última (instante de presentación).
          * Los valores 0 y INT64_MAX son filas pendientes y se descartan.
          */
-        internal fun parseLatencyPresents(output: String): List<Long> =
-            output.lineSequence()
-                .mapNotNull { line -> LATENCY_ROW.find(line.trim())?.groupValues?.get(3)?.toLongOrNull() }
-                .filter { it > 0L && it != Long.MAX_VALUE }
-                .toList()
+        internal fun parseLatencyPresents(output: String): List<Long> = parseLatencyArray(output).asList()
+
+        /**
+         * Igual que [parseLatencyPresents] pero sin Regex, sin subcadenas por línea y sin cajas `Long`:
+         * se llama 1–2 veces por segundo durante toda la partida con ~128 filas por llamada.
+         */
+        internal fun parseLatencyArray(output: String): LongArray {
+            var buf = LongArray(LATENCY_ROWS_HINT)
+            var n = 0
+            var i = 0
+            val len = output.length
+            while (i < len) {
+                var end = output.indexOf('\n', i)
+                if (end < 0) end = len
+                val value = parseLatencyRow(output, i, end)
+                if (value > 0L && value != Long.MAX_VALUE) {
+                    if (n == buf.size) buf = buf.copyOf(n * 2)
+                    buf[n++] = value
+                }
+                i = end + 1
+            }
+            return if (n == buf.size) buf else buf.copyOf(n)
+        }
+
+        /**
+         * Tercera columna de una fila «<dígitos> <espacios> <dígitos> <espacios> <dígitos>» (con espacios
+         * opcionales alrededor), o -1 si la fila no tiene exactamente ese formato o el número no cabe en Long.
+         */
+        private fun parseLatencyRow(s: String, from: Int, to: Int): Long {
+            var i = from
+            var column = 0
+            var value = -1L
+            while (true) {
+                while (i < to && s[i].isWhitespace()) i++
+                if (i >= to) break
+                if (column == 3) return -1L // más de tres columnas
+                val start = i
+                var acc = 0L
+                var overflow = false
+                while (i < to && s[i] in '0'..'9') {
+                    val d = s[i] - '0'
+                    if (acc > (Long.MAX_VALUE - d) / 10) overflow = true else acc = acc * 10 + d
+                    i++
+                }
+                if (i == start) return -1L // no es un número
+                if (i < to && !s[i].isWhitespace()) return -1L // número pegado a otro carácter
+                column++
+                if (column == 3) value = if (overflow) -1L else acc
+            }
+            return if (column == 3) value else -1L
+        }
 
         /**
          * FPS a partir de las presentaciones de una capa, usando solo diferencias entre marcas (no depende
@@ -383,13 +431,23 @@ class FpsMonitor(
          * (o las dos últimas si hay pocas). Devuelve null si no hay al menos dos marcas válidas.
          */
         internal fun computeLatencyFps(presents: List<Long>): Float? {
-            val valid = presents.filter { it > 0L && it != Long.MAX_VALUE }.sorted()
-            if (valid.size < 2) return null
-            val last = valid.last()
-            val recent = valid.filter { it >= last - WINDOW_NS }.takeIf { it.size >= 2 } ?: valid.takeLast(2)
-            val spanS = (recent.last() - recent.first()) / 1_000_000_000.0
+            val valid = presents.filter { it > 0L && it != Long.MAX_VALUE }.toLongArray()
+            valid.sort()
+            return computeLatencyFpsSorted(valid)
+        }
+
+        /** [computeLatencyFps] sobre marcas ya válidas y ordenadas, sin crear listas intermedias. */
+        internal fun computeLatencyFpsSorted(sorted: LongArray): Float? {
+            val n = sorted.size
+            if (n < 2) return null
+            val last = sorted[n - 1]
+            var first = n - 1
+            while (first > 0 && sorted[first - 1] >= last - WINDOW_NS) first--
+            val count = n - first
+            val (start, size) = if (count >= 2) sorted[first] to count else sorted[n - 2] to 2
+            val spanS = (last - start) / 1_000_000_000.0
             if (spanS <= 0.0) return null
-            return ((recent.size - 1) / spanS).toFloat()
+            return ((size - 1) / spanS).toFloat()
         }
 
         /** true si la marca más reciente no ha cambiado en [STALE_NS] según el reloj local. */

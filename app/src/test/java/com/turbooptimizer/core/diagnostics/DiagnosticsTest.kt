@@ -8,7 +8,9 @@ import org.junit.Test
 
 class DiagnosticsTest {
 
-    @Before fun setUp() = Diagnostics.clear()
+    @Before fun setUp() {
+        Diagnostics.clear()
+    }
 
     @Test fun redactsPasswordsAndTokens() {
         val out = Redactor.clean("login password=hunter2 token: abc123 user=german")
@@ -48,7 +50,7 @@ class DiagnosticsTest {
 
     @Test fun keepsOnlyTheLatestEntriesWhenFull() {
         repeat(Diagnostics.CAPACITY + 5) { Diagnostics.i("Test", "línea $it") }
-        val entries = Diagnostics.entries.value
+        val entries = Diagnostics.snapshot()
         assertEquals(Diagnostics.CAPACITY, entries.size)
         assertEquals("línea 5", entries.first().message)
         assertEquals("línea ${Diagnostics.CAPACITY + 4}", entries.last().message)
@@ -56,7 +58,7 @@ class DiagnosticsTest {
 
     @Test fun recordsLevelComponentAndSanitizedMessage() {
         Diagnostics.w("FpsMonitor", "fallo con token=sup3rsecreto")
-        val e = Diagnostics.entries.value.single()
+        val e = Diagnostics.snapshot().single()
         assertEquals(DiagLevel.WARN, e.level)
         assertEquals("FpsMonitor", e.component)
         assertEquals("fallo con token=[oculto]", e.message)
@@ -66,7 +68,7 @@ class DiagnosticsTest {
     @Test fun exportKeepsHeaderAndChronologicalOrder() {
         Diagnostics.i("Shizuku", "primero")
         Diagnostics.e("FpsMonitor", "segundo")
-        val text = Diagnostics.export(Diagnostics.entries.value, listOf("cabecera"))
+        val text = Diagnostics.export(Diagnostics.snapshot(), listOf("cabecera"))
         val lines = text.lines()
         assertEquals("cabecera", lines[0])
         assertTrue(lines[1].endsWith("I [Shizuku] primero"))
@@ -76,6 +78,6 @@ class DiagnosticsTest {
     @Test fun clearEmptiesTheLog() {
         Diagnostics.d("Test", "algo")
         Diagnostics.clear()
-        assertTrue(Diagnostics.entries.value.isEmpty())
+        assertTrue(Diagnostics.snapshot().isEmpty())
     }
 }

@@ -63,6 +63,24 @@ class FpsMonitorTest {
         assertEquals(listOf(3000L, 6000L), FpsMonitor.parseLatencyPresents(out))
     }
 
+    @Test fun manualParserMatchesOriginalRegex() {
+        // Referencia: la implementación anterior basada en Regex.
+        val row = Regex("""^(\d+)\s+(\d+)\s+(\d+)$""")
+        fun reference(out: String): List<Long> = out.lineSequence()
+            .mapNotNull { line -> row.find(line.trim())?.groupValues?.get(3)?.toLongOrNull() }
+            .filter { it > 0L && it != Long.MAX_VALUE }
+            .toList()
+        val inputs = listOf(
+            "16666667\n1 2 3\n4\t5\t6\r\n  7  8  9  \n",
+            "1 2 3 4\n1 2\n1 2 x\n1 2 3x\n-1 2 3\n",
+            "1 2 99999999999999999999\n1 2 9223372036854775807\n1 2 9223372036854775806\n",
+            "\n\n\t\n1 2 0\n",
+            "Error: layer not found",
+            "1 2 3",
+        )
+        for (input in inputs) assertEquals(input, reference(input), FpsMonitor.parseLatencyPresents(input))
+    }
+
     @Test fun emptyLatencyOutputGivesNoFrames() {
         assertEquals(emptyList<Long>(), FpsMonitor.parseLatencyPresents(""))
         assertEquals(emptyList<Long>(), FpsMonitor.parseLatencyPresents("16666667\n"))

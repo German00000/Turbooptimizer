@@ -41,7 +41,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.turbooptimizer.AppContainer
@@ -185,7 +188,13 @@ fun GameBoosterScreen(onBack: () -> Unit, go: (String) -> Unit) {
     val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     LaunchedEffect(message) { message?.let { snackbar.showSnackbar(it); vm.consume() } }
-    LaunchedEffect(session) { while (session != null) { now = System.currentTimeMillis(); delay(1_000) } }
+    // Cronómetro de la sesión: solo corre con la pantalla visible (antes seguía en segundo plano).
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(session, lifecycle) {
+        if (session != null) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) { now = System.currentTimeMillis(); delay(1_000) }
+        }
+    }
     LaunchedEffect(Unit) { if (!Permissions.hasNotifications(context)) notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
 
     val ready = shizuku.status == ShizukuStatus.READY

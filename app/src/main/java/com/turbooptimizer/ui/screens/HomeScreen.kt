@@ -19,6 +19,7 @@ import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.DeveloperBoard
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Shield
@@ -28,6 +29,7 @@ import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Thermostat
 import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
@@ -72,9 +74,11 @@ import com.turbooptimizer.util.formatTemp
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class HistoryPoint(val ram: Float, val cpu: Float?, val temp: Float?)
@@ -83,19 +87,28 @@ class DashboardViewModel(private val c: AppContainer) : ViewModel() {
     val snapshot = c.snapshots
     val shizuku = c.shizuku.state
     val settings = c.settings.settings.stateIn(viewModelScope, SharingStarted.Eagerly, AppSettings())
-    private val _history = MutableStateFlow<List<HistoryPoint>>(emptyList())
-    val history = _history.asStateFlow()
+    /** Últimos [HISTORY_SIZE] puntos, en un búfer circular reservado una vez. */
+    private val historyBuf = ArrayDeque<HistoryPoint>(HISTORY_SIZE)
+    private var lastPointAt = 0L
+
+    /**
+     * Historial del gráfico. Solo se alimenta mientras la pantalla lo observa (collectAsStateWithLifecycle):
+     * antes se recogía en viewModelScope y, como Inicio siempre está en la pila de navegación, el monitor
+     * seguía leyendo CPU/temperatura cada segundo con la app en segundo plano.
+     */
+    val history: StateFlow<List<HistoryPoint>> = c.snapshots.filterNotNull()
+        .filter { it.timestamp != lastPointAt } // al volver, el StateFlow repite el último valor
+        .map { s ->
+            lastPointAt = s.timestamp
+            if (historyBuf.size == HISTORY_SIZE) historyBuf.removeFirst()
+            historyBuf.addLast(HistoryPoint(s.ramUsedFraction, s.cpuUsagePercent?.div(100f), s.bestTempC?.div(80f)))
+            historyBuf.toList()
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     private val _summary = MutableStateFlow<DeviceSummary?>(null)
     val summary = _summary.asStateFlow()
 
     init {
-        viewModelScope.launch {
-            c.snapshots.filterNotNull().collect { s ->
-                _history.update {
-                    (it + HistoryPoint(s.ramUsedFraction, s.cpuUsagePercent?.div(100f), s.bestTempC?.div(80f))).takeLast(60)
-                }
-            }
-        }
         viewModelScope.launch { _summary.value = runCatching { c.deviceInfo.summary() }.getOrNull() }
     }
 
@@ -103,6 +116,10 @@ class DashboardViewModel(private val c: AppContainer) : ViewModel() {
     fun openShizuku() = c.shizuku.openShizukuApp()
     fun toggleIp() = viewModelScope.launch { c.settings.update { it.copy(showLocalIp = !it.showLocalIp) } }
     fun restoreDisabled(done: (String) -> Unit) = viewModelScope.launch { done(c.undo.restoreDisabled().joinToString("\n")) }
+
+    private companion object {
+        const val HISTORY_SIZE = 60
+    }
 }
 
 @Composable
@@ -224,6 +241,8 @@ private fun FeatureGrid(go: (String) -> Unit) {
         Feature("Grabador", Icons.Default.Videocam, Routes.RECORDER, TurboColors.Bad),
         Feature("RAM Boost", Icons.Default.Speed, Routes.RAM_BOOST, TurboColors.Violet),
         Feature("Información del dispositivo", Icons.Default.Info, Routes.DEVICE, TurboColors.Amber),
+        Feature("Antivirus", Icons.Default.VerifiedUser, Routes.ANTIVIRUS, TurboColors.Teal),
+        Feature("Editor de vídeo", Icons.Default.Movie, Routes.VIDEO_EDITOR, TurboColors.Amber),
     )
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         features.chunked(2).forEach { row ->
@@ -237,6 +256,8 @@ private fun FeatureGrid(go: (String) -> Unit) {
                         }
                     }
                 }
+                // Última fila incompleta: un hueco invisible mantiene el ancho de las tarjetas.
+                if (row.size == 1) Spacer(Modifier.weight(1f))
             }
         }
     }

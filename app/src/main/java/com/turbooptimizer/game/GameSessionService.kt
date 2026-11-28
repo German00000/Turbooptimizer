@@ -19,6 +19,7 @@ import com.turbooptimizer.R
 import com.turbooptimizer.TurboApp
 import com.turbooptimizer.data.SettingsRepository
 import com.turbooptimizer.monitor.FpsMonitor
+import com.turbooptimizer.util.AppVisibility
 import com.turbooptimizer.util.NotificationChannels
 import com.turbooptimizer.util.Permissions
 import com.turbooptimizer.util.formatBytes
@@ -134,10 +135,12 @@ class GameSessionService : Service() {
                         time = formatDuration(System.currentTimeMillis() - session.startedAt),
                     ),
                 )
-                // RAM Boost programado
-                val settings = container.settings.current()
+                // RAM Boost programado. Los ajustes se leen solo cuando toca comprobar (cada minuto),
+                // no en cada muestra de FPS.
                 val now = System.currentTimeMillis()
-                if (settings.ramBoostEnabled && now >= nextBoostCheck && snap != null) {
+                val settings = if (now >= nextBoostCheck && snap != null) container.settings.current() else null
+                if (settings != null && !settings.ramBoostEnabled) nextBoostCheck = now + 60_000
+                if (settings != null && settings.ramBoostEnabled && snap != null) {
                     val interval = settings.ramBoostIntervalMin.coerceAtLeast(SettingsRepository.MIN_RAM_INTERVAL) * 60_000L
                     if (snap.ramAvailPercent < settings.ramBoostThresholdPercent && now - container.ramBoost.lastRunAt >= interval) {
                         val r = container.ramBoost.run(session.packageName, settings.simulationMode, "automático durante ${session.label}")
@@ -145,8 +148,11 @@ class GameSessionService : Service() {
                     }
                     nextBoostCheck = now + 60_000 // se comprueba cada minuto, se ejecuta como mucho cada «intervalo»
                 }
-                // Espera compensada: si la lectura de FPS tardó más de 500 ms, no se acumula retraso.
-                delay((SAMPLE_INTERVAL_MS - (System.currentTimeMillis() - tick)).coerceAtLeast(0L))
+                // Espera compensada: si la lectura de FPS tardó más que el periodo, no se acumula retraso.
+                // Con el overlay o la app a la vista se muestrea cada 500 ms; si nadie ve el valor, cada
+                // 1 s (el mínimo/máximo/promedio siguen calculándose, con la mitad de llamadas a Shizuku).
+                val period = if (overlay?.isShowing == true || AppVisibility.visible.value) SAMPLE_INTERVAL_MS else HIDDEN_SAMPLE_INTERVAL_MS
+                delay((period - (System.currentTimeMillis() - tick)).coerceAtLeast(0L))
             }
         } finally {
             metricsJob.cancel()
@@ -281,6 +287,8 @@ class GameSessionService : Service() {
         private const val BOOST_NOTIFICATION_ID = 1002
         /** Periodo de muestreo de FPS y actualización del overlay. */
         const val SAMPLE_INTERVAL_MS = 500L
+        /** Periodo cuando ni el overlay ni la app están visibles. */
+        const val HIDDEN_SAMPLE_INTERVAL_MS = 1_000L
         const val ACTION_TOGGLE_OVERLAY = "com.turbooptimizer.game.TOGGLE_OVERLAY"
         const val ACTION_END_SESSION = "com.turbooptimizer.game.END_SESSION"
         const val ACTION_STOP_WATCH = "com.turbooptimizer.game.STOP_WATCH"

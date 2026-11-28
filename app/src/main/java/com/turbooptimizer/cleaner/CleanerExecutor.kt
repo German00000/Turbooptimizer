@@ -4,6 +4,7 @@ import android.app.PendingIntent
 import android.content.ContentUris
 import android.content.Context
 import android.net.Uri
+import android.os.Build
 import android.provider.MediaStore
 import com.turbooptimizer.data.LogCategory
 import com.turbooptimizer.data.OperationLogRepository
@@ -112,9 +113,13 @@ class CleanerExecutor(private val context: Context, private val log: OperationLo
         )?.use { c -> if (c.moveToFirst()) ContentUris.withAppendedId(collection, c.getLong(0)) else null }
     }.getOrNull()
 
-    /** Solicitud oficial de Android para mover a la papelera (el usuario confirma en un diálogo del sistema). */
-    fun trashRequest(uris: List<Uri>): PendingIntent =
-        MediaStore.createTrashRequest(context.contentResolver, uris, true)
+    /**
+     * Solicitud oficial de Android para mover a la papelera (el usuario confirma en un diálogo del sistema).
+     * Disponible desde Android 11 (API 30); en Android 10 devuelve null.
+     */
+    fun trashRequest(uris: List<Uri>): PendingIntent? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) MediaStore.createTrashRequest(context.contentResolver, uris, true)
+        else null
 
     suspend fun logTrash(count: Int, bytes: Long, confirmed: Boolean) {
         log.add(

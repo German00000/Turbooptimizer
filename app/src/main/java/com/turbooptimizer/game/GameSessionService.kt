@@ -7,7 +7,7 @@ import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.Intent
-import android.content.pm.ServiceInfo
+import android.annotation.SuppressLint
 import android.os.IBinder
 import android.util.Log
 import androidx.core.app.NotificationCompat
@@ -20,6 +20,7 @@ import com.turbooptimizer.TurboApp
 import com.turbooptimizer.data.SettingsRepository
 import com.turbooptimizer.monitor.FpsMonitor
 import com.turbooptimizer.util.AppVisibility
+import com.turbooptimizer.util.CompatApi
 import com.turbooptimizer.util.NotificationChannels
 import com.turbooptimizer.util.Permissions
 import com.turbooptimizer.util.formatBytes
@@ -58,7 +59,7 @@ class GameSessionService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         // Obligatorio: pasar a primer plano de inmediato.
-        ServiceCompat.startForeground(this, NOTIFICATION_ID, buildNotification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        ServiceCompat.startForeground(this, NOTIFICATION_ID, buildNotification(), CompatApi.fgsTypeSpecialUse())
         when (intent?.action) {
             ACTION_TOGGLE_OVERLAY -> GameSessionState.overlayVisible.value = !GameSessionState.overlayVisible.value
             ACTION_END_SESSION -> scope.launch { container.gameBooster.endSession() }
@@ -257,12 +258,15 @@ class GameSessionService : Service() {
         return builder.build()
     }
 
+    // POST_NOTIFICATIONS se comprueba con Permissions.hasNotifications antes de notificar.
+    @SuppressLint("MissingPermission")
     private fun updateNotification() {
         if (Permissions.hasNotifications(this)) {
             runCatching { NotificationManagerCompat.from(this).notify(NOTIFICATION_ID, buildNotification()) }
         }
     }
 
+    @SuppressLint("MissingPermission") // comprobado con Permissions.hasNotifications arriba
     private fun notifyBoost(text: String) {
         if (!Permissions.hasNotifications(this)) return
         val n = NotificationCompat.Builder(this, NotificationChannels.GAME)

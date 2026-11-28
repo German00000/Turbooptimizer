@@ -9,6 +9,7 @@ import android.provider.Settings
 import android.provider.Telephony
 import android.telecom.TelecomManager
 import com.turbooptimizer.core.shizuku.CommandPolicy
+import com.turbooptimizer.util.CompatApi
 
 /**
  * Decide si una app puede detenerse/restringirse. Combina:
@@ -26,9 +27,10 @@ class SafetyGuard(private val context: Context) {
         cache?.let { (time, map) -> if (System.currentTimeMillis() - time < 30_000) return map }
         val map = LinkedHashMap<String, String>()
         runCatching {
-            pm.resolveActivity(
+            CompatApi.resolveActivity(
+                pm,
                 Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),
-                PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DEFAULT_ONLY.toLong()),
+                PackageManager.MATCH_DEFAULT_ONLY,
             )?.activityInfo?.packageName
         }.getOrNull()?.let { map[it] = "Launcher predeterminado" }
         runCatching { Settings.Secure.getString(context.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD) }
@@ -54,7 +56,7 @@ class SafetyGuard(private val context: Context) {
         dynamicProtected()[pkg]?.let { return it }
         if (pkg in extraProtected) return "Juego en uso"
         if (pkg in whitelist) return "En la lista blanca"
-        val info = runCatching { pm.getApplicationInfo(pkg, PackageManager.ApplicationInfoFlags.of(0)) }.getOrNull()
+        val info = runCatching { CompatApi.applicationInfo(pm, pkg, 0) }.getOrNull()
             ?: return null
         if (info.flags and ApplicationInfo.FLAG_PERSISTENT != 0) return "Proceso persistente del sistema"
         return null

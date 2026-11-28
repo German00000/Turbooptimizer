@@ -39,7 +39,16 @@
     <!-- Grabador: audio interno (AudioPlaybackCapture) y micrófono -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
-    <!-- Limpiador: duplicados de fotos/vídeos -->
+    <!-- Android 10–12: almacenamiento compartido (sustituye a READ_MEDIA_* y a MANAGE_EXTERNAL_STORAGE).
+         Se ignoran en Android 13+ por maxSdkVersion. -->
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="29" />
+
+    <!-- Limpiador: duplicados de fotos/vídeos (Android 13+) -->
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
     <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
@@ -62,6 +71,7 @@
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:enableOnBackInvokedCallback="true"
+        android:requestLegacyExternalStorage="true"
         android:theme="@style/Theme.TurboOptimizer"
         tools:targetApi="36">
 

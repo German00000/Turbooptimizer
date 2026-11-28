@@ -20,7 +20,7 @@ object PermissionDiagnostics {
                 "Notificaciones" to Permissions.hasNotifications(ctx),
                 "Micrófono" to Permissions.hasMicrophone(ctx),
                 "Multimedia" to Permissions.hasMediaAccess(ctx),
-                "Acceso a todos los archivos" to Permissions.hasAllFilesAccess(),
+                "Acceso a todos los archivos" to Permissions.hasAllFilesAccess(ctx),
             )
         }.getOrElse {
             Diagnostics.w(TAG, "No se pudo comprobar los permisos", it)

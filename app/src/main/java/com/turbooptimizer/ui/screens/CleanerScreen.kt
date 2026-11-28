@@ -111,6 +111,8 @@ data class CleanerUi(
     val selectedMedia: Set<Uri> = emptySet(),
 )
 
+private const val TRASH_UNAVAILABLE = "No se pudo enviar a la papelera del sistema (requiere Android 11 o superior)"
+
 class CleanerViewModel(private val c: AppContainer) : ViewModel() {
     val settings = c.settings.settings.stateIn(viewModelScope, SharingStarted.Eagerly, AppSettings())
     val shizuku = c.shizuku.state
@@ -159,7 +161,9 @@ class CleanerViewModel(private val c: AppContainer) : ViewModel() {
             }
             if (out.trashUris.isNotEmpty() && !simulate) {
                 pendingTrashCount = out.trashUris.size
-                _trash.value = runCatching { c.cleaner.trashRequest(out.trashUris) }.getOrNull()?.let { it to out.trashBytes }
+                val request = runCatching { c.cleaner.trashRequest(out.trashUris) }.getOrNull()
+                _trash.value = request?.let { it to out.trashBytes }
+                if (request == null) _message.value = TRASH_UNAVAILABLE
             }
             scan()
         }
@@ -192,7 +196,9 @@ class CleanerViewModel(private val c: AppContainer) : ViewModel() {
             return
         }
         pendingTrashCount = uris.size
-        _trash.value = runCatching { c.cleaner.trashRequest(uris) }.getOrNull()?.let { it to bytes }
+        val request = runCatching { c.cleaner.trashRequest(uris) }.getOrNull()
+        _trash.value = request?.let { it to bytes }
+        if (request == null) _message.value = TRASH_UNAVAILABLE
     }
 
     fun onTrashResult(ok: Boolean) {
@@ -256,7 +262,7 @@ fun CleanerScreen(onBack: () -> Unit) {
                         onClean = { confirmClean = true }, onTrim = { confirmTrim = true },
                         onGrantAll = { Permissions.open(context, Permissions.allFilesIntent(context)) },
                         onGrantUsage = { Permissions.open(context, Permissions.usageAccessIntent(context)) },
-                        hasAll = Permissions.hasAllFilesAccess(), hasUsage = Permissions.hasUsageAccess(context))
+                        hasAll = Permissions.hasAllFilesAccess(context), hasUsage = Permissions.hasUsageAccess(context))
                     1 -> duplicatesTab(ui, vm, Permissions.hasMediaAccess(context),
                         onGrant = { mediaPerms.launch(Permissions.mediaPermissions()) },
                         onPreview = { preview = it }, onTrash = { confirmTrash = true })

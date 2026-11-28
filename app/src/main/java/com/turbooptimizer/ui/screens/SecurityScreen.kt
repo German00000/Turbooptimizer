@@ -229,7 +229,9 @@ private fun PermissionsTab(vm: SecurityViewModel) {
     androidx.compose.runtime.key(tick) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         PermissionRow("Notificaciones", "Para Game Booster y grabación en primer plano.", Permissions.hasNotifications(context)) {
-            runtime.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
+            val notif = Permissions.notificationPermissions()
+            if (notif.isNotEmpty()) runtime.launch(notif)
+            else Permissions.open(context, Permissions.notificationSettingsIntent(context))
         }
         PermissionRow("Acceso de uso", "Último uso, tamaño de apps y detección automática de juegos.", Permissions.hasUsageAccess(context)) {
             Permissions.open(context, Permissions.usageAccessIntent(context))
@@ -237,7 +239,7 @@ private fun PermissionsTab(vm: SecurityViewModel) {
         PermissionRow("Mostrar sobre otras apps", "Overlay de estadísticas durante el juego.", Permissions.canDrawOverlays(context)) {
             Permissions.open(context, Permissions.overlayIntent(context))
         }
-        PermissionRow("Acceso a todos los archivos", "Limpiador completo: temporales, APK, carpetas vacías y ocultos.", Permissions.hasAllFilesAccess()) {
+        PermissionRow("Acceso a todos los archivos", "Limpiador completo: temporales, APK, carpetas vacías y ocultos.", Permissions.hasAllFilesAccess(context)) {
             Permissions.open(context, Permissions.allFilesIntent(context))
         }
         PermissionRow("Fotos y vídeos", "Detección de duplicados.", Permissions.hasMediaAccess(context)) {

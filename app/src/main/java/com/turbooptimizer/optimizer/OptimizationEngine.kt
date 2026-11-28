@@ -2,6 +2,7 @@ package com.turbooptimizer.optimizer
 
 import android.app.ActivityManager
 import android.content.Context
+import android.os.Build
 import com.turbooptimizer.apps.AppRepository
 import com.turbooptimizer.core.safety.SafetyGuard
 import com.turbooptimizer.core.shizuku.CommandPolicy
@@ -131,7 +132,7 @@ class OptimizationEngine(
             OptimizationProfile.PERFORMANCE -> {
                 runningBlack.forEach { actions += forceStop(it, running?.get(it)) }
                 others.forEach { actions += killBg(it, running?.get(it)) }
-                focus?.let { actions += gameMode(it) }
+                if (gameModeSupported) focus?.let { actions += gameMode(it) }
                 actions += animations("0.5")
             }
             OptimizationProfile.EXTREME -> {
@@ -143,7 +144,7 @@ class OptimizationEngine(
                 others.forEach { actions += killBg(it, running?.get(it)) }
                 actions += killAll()
                 actions += trimCaches()
-                focus?.let { actions += gameMode(it) }
+                if (gameModeSupported) focus?.let { actions += gameMode(it) }
                 actions += animations("0")
                 notes += "La desactivación temporal de apps está desmarcada por defecto. Márcala solo si sabes que no necesitas esas apps ahora; podrás reactivarlas desde el panel principal o el Registro."
             }
@@ -301,6 +302,9 @@ class OptimizationEngine(
         commands = listOf(ShellCommands.disable(pkg)), target = pkg,
         requiresShizuku = true, reversible = true, selectedByDefault = false, risk = Risk.MEDIUM,
     )
+
+    /** `cmd game mode` existe desde Android 12 (API 31); en Android 10–11 no se planifica. */
+    private val gameModeSupported: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
     private fun gameMode(pkg: String) = PlannedAction(
         id = "game:$pkg", kind = ActionKind.GAME_MODE,

@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import com.turbooptimizer.util.CompatApi
 import rikka.shizuku.Shizuku
 
 enum class ShizukuStatus {
@@ -111,7 +112,7 @@ class ShizukuManager(private val context: Context) {
 
     fun refresh() {
         val managerVersion = runCatching {
-            context.packageManager.getPackageInfo(CommandPolicy.SHIZUKU_PACKAGE, PackageManager.PackageInfoFlags.of(0)).versionName
+            CompatApi.packageInfo(context.packageManager, CommandPolicy.SHIZUKU_PACKAGE, 0).versionName
         }.getOrNull()
         val installed = managerVersion != null
         val newState = try {

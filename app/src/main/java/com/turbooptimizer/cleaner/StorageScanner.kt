@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Environment
 import android.os.Process
+import com.turbooptimizer.util.CompatApi
 import com.turbooptimizer.util.Permissions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -76,7 +77,7 @@ class StorageScanner(private val context: Context) {
         val start = System.currentTimeMillis()
         val pm = context.packageManager
         val installed = runCatching {
-            pm.getInstalledApplications(PackageManager.ApplicationInfoFlags.of(PackageManager.MATCH_DISABLED_COMPONENTS.toLong()))
+            CompatApi.installedApplications(pm, PackageManager.MATCH_DISABLED_COMPONENTS)
                 .associate { it.packageName to runCatching { it.loadLabel(pm).toString() }.getOrDefault(it.packageName) }
         }.getOrDefault(emptyMap())
         val ctx = WalkCtx(installed, start)
@@ -90,7 +91,7 @@ class StorageScanner(private val context: Context) {
             }
         }
 
-        val full = Permissions.hasAllFilesAccess()
+        val full = Permissions.hasAllFilesAccess(context)
         if (full) {
             onProgress("Analizando almacenamiento compartido…")
             walk(PathSafety.root, 0, ctx, onProgress)
@@ -112,7 +113,7 @@ class StorageScanner(private val context: Context) {
         val ssm = context.getSystemService(StorageStatsManager::class.java)
         val pm = context.packageManager
         return runCatching {
-            pm.getInstalledApplications(PackageManager.ApplicationInfoFlags.of(0)).sumOf { info ->
+            CompatApi.installedApplications(pm, 0).sumOf { info ->
                 if (info.packageName == context.packageName) 0L
                 else runCatching { ssm.queryStatsForPackage(info.storageUuid, info.packageName, Process.myUserHandle()).cacheBytes }.getOrDefault(0L)
             }
@@ -227,8 +228,8 @@ class StorageScanner(private val context: Context) {
 
     private fun apkAlreadyInstalled(f: File): Boolean = runCatching {
         val pm = context.packageManager
-        val archive = pm.getPackageArchiveInfo(f.path, PackageManager.PackageInfoFlags.of(0)) ?: return false
-        val installed = pm.getPackageInfo(archive.packageName, PackageManager.PackageInfoFlags.of(0))
+        val archive = CompatApi.packageArchiveInfo(pm, f.path, 0) ?: return false
+        val installed = CompatApi.packageInfo(pm, archive.packageName, 0)
         installed.longVersionCode >= archive.longVersionCode
     }.getOrDefault(false)
 

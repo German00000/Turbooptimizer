@@ -195,7 +195,11 @@ fun GameBoosterScreen(onBack: () -> Unit, go: (String) -> Unit) {
             while (true) { now = System.currentTimeMillis(); delay(1_000) }
         }
     }
-    LaunchedEffect(Unit) { if (!Permissions.hasNotifications(context)) notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
+    LaunchedEffect(Unit) {
+        // Solo Android 13+ tiene permiso de notificaciones en tiempo de ejecución.
+        val notif = Permissions.notificationPermissions().firstOrNull()
+        if (notif != null && !Permissions.hasNotifications(context)) notifLauncher.launch(notif)
+    }
 
     val ready = shizuku.status == ShizukuStatus.READY
     val gameEntries = apps.filter { it.packageName in settings.games }

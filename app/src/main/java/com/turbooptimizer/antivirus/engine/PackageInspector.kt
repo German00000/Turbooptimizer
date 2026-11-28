@@ -13,6 +13,7 @@ import com.turbooptimizer.antivirus.model.ComponentKind
 import com.turbooptimizer.antivirus.model.PackageSnapshot
 import com.turbooptimizer.antivirus.model.ScanSource
 import com.turbooptimizer.antivirus.model.SignerInfo
+import com.turbooptimizer.util.CompatApi
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -40,7 +41,7 @@ class PackageInspector(private val context: Context) {
 
     /** Paquetes instalados. Con [includeSystem] = false solo apps de usuario. */
     fun installedPackages(includeSystem: Boolean): List<String> =
-        pm.getInstalledApplications(PackageManager.ApplicationInfoFlags.of(MATCH_FLAGS))
+        CompatApi.installedApplications(pm, MATCH_FLAGS)
             .filter { includeSystem || (it.flags and ApplicationInfo.FLAG_SYSTEM) == 0 }
             .map { it.packageName }
 
@@ -63,7 +64,7 @@ class PackageInspector(private val context: Context) {
 
     /** Lee una app instalada. Lanza excepción si el paquete ya no existe. */
     suspend fun inspectInstalled(packageName: String, withHash: Boolean): PackageSnapshot {
-        val pi = pm.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(PKG_FLAGS))
+        val pi = CompatApi.packageInfo(pm, packageName, PKG_FLAGS)
         val ai = pi.applicationInfo ?: throw IOException("Android no devuelve información de la app")
         val sourceDir = ai.sourceDir
         val apk = sourceDir?.let(::File)
@@ -79,7 +80,7 @@ class PackageInspector(private val context: Context) {
             installTime = pi.firstInstallTime,
             updateTime = pi.lastUpdateTime,
             isSystem = (ai.flags and ApplicationInfo.FLAG_SYSTEM) != 0,
-            installer = runCatching { pm.getInstallSourceInfo(packageName).installingPackageName }.getOrNull(),
+            installer = runCatching { CompatApi.installerPackage(pm, packageName) }.getOrNull(),
             permissions = pi.requestedPermissions?.toList().orEmpty(),
             components = components(pi),
             signers = signers(pi.signingInfo),
@@ -115,7 +116,7 @@ class PackageInspector(private val context: Context) {
 
     /** Lee el manifiesto del APK con PackageManager (sin ejecutarlo). */
     private fun readArchive(file: File, displayPath: String, apkSha256: String?): PackageSnapshot {
-        val pi = pm.getPackageArchiveInfo(file.absolutePath, PackageManager.PackageInfoFlags.of(PKG_FLAGS))
+        val pi = CompatApi.packageArchiveInfo(pm, file.absolutePath, PKG_FLAGS)
             ?: throw IOException("No se pudo leer el APK: archivo dañado o formato no compatible")
         val ai = pi.applicationInfo ?: throw IOException("El APK no contiene información de aplicación")
         // Necesario para que PackageManager resuelva etiqueta y recursos de un APK que no está instalado.
@@ -205,10 +206,10 @@ class PackageInspector(private val context: Context) {
 
     companion object {
         /** Banderas para leer permisos, componentes y firmantes en una sola llamada. */
-        private const val PKG_FLAGS: Long =
-            (PackageManager.GET_PERMISSIONS or PackageManager.GET_ACTIVITIES or PackageManager.GET_SERVICES or
-                PackageManager.GET_RECEIVERS or PackageManager.GET_PROVIDERS or PackageManager.GET_SIGNING_CERTIFICATES).toLong()
-        private const val MATCH_FLAGS: Long = PackageManager.MATCH_DISABLED_COMPONENTS.toLong()
+        private const val PKG_FLAGS: Int =
+            PackageManager.GET_PERMISSIONS or PackageManager.GET_ACTIVITIES or PackageManager.GET_SERVICES or
+                PackageManager.GET_RECEIVERS or PackageManager.GET_PROVIDERS or PackageManager.GET_SIGNING_CERTIFICATES
+        private const val MATCH_FLAGS: Int = PackageManager.MATCH_DISABLED_COMPONENTS
         private const val BUFFER_BYTES = 64 * 1024
 
         /** Límite de tamaño de un APK analizado (evita llenar el almacenamiento de caché). */

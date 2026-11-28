@@ -125,7 +125,7 @@ fun RecorderScreen(onBack: () -> Unit) {
 
     fun startFlow() {
         val needed = buildList {
-            if (!Permissions.hasNotifications(context)) add(Manifest.permission.POST_NOTIFICATIONS)
+            if (!Permissions.hasNotifications(context)) addAll(Permissions.notificationPermissions())
             if (audioWanted && !Permissions.hasMicrophone(context)) add(Manifest.permission.RECORD_AUDIO)
         }
         if (needed.isNotEmpty()) permLauncher.launch(needed.toTypedArray()) else launchCapture()

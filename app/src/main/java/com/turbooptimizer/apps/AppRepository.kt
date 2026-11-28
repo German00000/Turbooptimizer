@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.Process
 import com.turbooptimizer.core.shizuku.ShellCommands
 import com.turbooptimizer.core.shizuku.ShizukuManager
+import com.turbooptimizer.util.CompatApi
 import com.turbooptimizer.util.Permissions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -40,13 +41,12 @@ class AppRepository(private val context: Context, private val shizuku: ShizukuMa
 
     @Suppress("DEPRECATION") // FLAG_IS_GAME: se mantiene para juegos antiguos sin categoría
     suspend fun loadApps(): List<AppEntry> = withContext(Dispatchers.IO) {
-        val infos = pm.getInstalledApplications(
-            PackageManager.ApplicationInfoFlags.of(PackageManager.MATCH_DISABLED_COMPONENTS.toLong()),
-        )
+        val infos = CompatApi.installedApplications(pm, PackageManager.MATCH_DISABLED_COMPONENTS)
         val launchable = runCatching {
-            pm.queryIntentActivities(
+            CompatApi.queryIntentActivities(
+                pm,
                 Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),
-                PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DISABLED_COMPONENTS.toLong()),
+                PackageManager.MATCH_DISABLED_COMPONENTS,
             ).map { it.activityInfo.packageName }.toSet()
         }.getOrDefault(emptySet())
 
@@ -67,7 +67,7 @@ class AppRepository(private val context: Context, private val shizuku: ShizukuMa
             val stats = if (usageAccess) runCatching {
                 ssm.queryStatsForPackage(info.storageUuid, pkg, Process.myUserHandle())
             }.getOrNull() else null
-            val pkgInfo = runCatching { pm.getPackageInfo(pkg, PackageManager.PackageInfoFlags.of(0)) }.getOrNull()
+            val pkgInfo = runCatching { CompatApi.packageInfo(pm, pkg, 0) }.getOrNull()
             AppEntry(
                 packageName = pkg,
                 label = label,
@@ -118,24 +118,24 @@ class AppRepository(private val context: Context, private val shizuku: ShizukuMa
     }
 
     fun label(pkg: String): String = labelCache[pkg] ?: runCatching {
-        label(pm.getApplicationInfo(pkg, PackageManager.ApplicationInfoFlags.of(PackageManager.MATCH_DISABLED_COMPONENTS.toLong())))
+        label(CompatApi.applicationInfo(pm, pkg, PackageManager.MATCH_DISABLED_COMPONENTS))
     }.getOrElse { pkg }
 
     private fun label(info: ApplicationInfo): String =
         labelCache.getOrPut(info.packageName) { runCatching { info.loadLabel(pm).toString() }.getOrDefault(info.packageName) }
 
     fun isInstalled(pkg: String): Boolean = runCatching {
-        pm.getApplicationInfo(pkg, PackageManager.ApplicationInfoFlags.of(PackageManager.MATCH_DISABLED_COMPONENTS.toLong()))
+        CompatApi.applicationInfo(pm, pkg, PackageManager.MATCH_DISABLED_COMPONENTS)
         true
     }.getOrDefault(false)
 
     fun isUserApp(pkg: String): Boolean = runCatching {
-        val info = pm.getApplicationInfo(pkg, PackageManager.ApplicationInfoFlags.of(0))
+        val info = CompatApi.applicationInfo(pm, pkg, 0)
         info.flags and ApplicationInfo.FLAG_SYSTEM == 0
     }.getOrDefault(false)
 
     fun installedPackageNames(): Set<String> = runCatching {
-        pm.getInstalledApplications(PackageManager.ApplicationInfoFlags.of(PackageManager.MATCH_DISABLED_COMPONENTS.toLong()))
+        CompatApi.installedApplications(pm, PackageManager.MATCH_DISABLED_COMPONENTS)
             .map { it.packageName }.toSet()
     }.getOrDefault(emptySet())
 

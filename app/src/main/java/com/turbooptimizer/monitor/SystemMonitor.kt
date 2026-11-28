@@ -15,6 +15,7 @@ import android.util.Log
 import android.view.Display
 import com.turbooptimizer.core.shizuku.ShellCommands
 import com.turbooptimizer.core.shizuku.ShizukuManager
+import com.turbooptimizer.util.CompatApi
 import com.turbooptimizer.util.SysFiles
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -140,7 +141,6 @@ class SystemMonitor(private val context: Context, private val shizuku: ShizukuMa
     private var cachedBattery: BatteryRead? = null
     private var cachedNetwork: NetworkStatus? = null
     private var maxScreenHzCache: Float? = null
-    private val batteryFilter = IntentFilter(Intent.ACTION_BATTERY_CHANGED)
     private val freqPaths = Array(cores) { "/sys/devices/system/cpu/cpu$it/cpufreq/scaling_cur_freq" }
 
     /** Valores del broadcast fijo de batería (cambian despacio: se releen cada [BATTERY_EVERY] ticks). */
@@ -178,7 +178,7 @@ class SystemMonitor(private val context: Context, private val shizuku: ShizukuMa
             ?.takeIf { it != Int.MIN_VALUE && it != 0 }
             ?.let { if (abs(it) > 20_000) it / 1000 else it }
 
-        val headroom = runCatching { power.getThermalHeadroom(10) }.getOrNull()?.takeIf { !it.isNaN() }
+        val headroom = CompatApi.thermalHeadroom(power, 10)
         if (!shizuku.isReady) {
             cachedThermal = null
             thermalAt = Int.MIN_VALUE
@@ -219,7 +219,7 @@ class SystemMonitor(private val context: Context, private val shizuku: ShizukuMa
 
     /** Broadcast fijo ACTION_BATTERY_CHANGED (sin registrar receptor: registerReceiver con null). */
     private fun readBattery(): BatteryRead {
-        val b = context.registerReceiver(null, batteryFilter, Context.RECEIVER_EXPORTED)
+        val b = CompatApi.stickyBatteryIntent(context)
         val level = b?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
         val scale = b?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
         return BatteryRead(

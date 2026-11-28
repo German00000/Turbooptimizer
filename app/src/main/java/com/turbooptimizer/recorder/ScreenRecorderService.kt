@@ -6,9 +6,9 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
-import android.content.pm.ServiceInfo
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
+import android.annotation.SuppressLint
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -16,10 +16,12 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
+import androidx.core.content.IntentCompat
 import com.turbooptimizer.MainActivity
 import com.turbooptimizer.R
 import com.turbooptimizer.TurboApp
 import com.turbooptimizer.data.LogCategory
+import com.turbooptimizer.util.CompatApi
 import com.turbooptimizer.util.NotificationChannels
 import com.turbooptimizer.util.Permissions
 import com.turbooptimizer.util.formatDuration
@@ -61,7 +63,8 @@ class ScreenRecorderService : Service() {
     private fun handleStart(intent: Intent) {
         if (engine != null) return
         val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, Activity.RESULT_CANCELED)
-        val data = intent.getParcelableExtra(EXTRA_DATA, Intent::class.java)
+        // IntentCompat usa la versión tipada en Android 13+ y la antigua en Android 10–12.
+        val data = IntentCompat.getParcelableExtra(intent, EXTRA_DATA, Intent::class.java)
         val shortSide = intent.getIntExtra(EXTRA_SHORT_SIDE, 720)
         val fps = intent.getIntExtra(EXTRA_FPS, 30)
         val bitrate = intent.getIntExtra(EXTRA_BITRATE_MBPS, 6) * 1_000_000
@@ -71,8 +74,9 @@ class ScreenRecorderService : Service() {
         val folder = intent.getStringExtra(EXTRA_FOLDER)
 
         // Android 14+: hay que estar en primer plano con el tipo mediaProjection ANTES de obtener la proyección.
-        var type = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
-        if (mic) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+        // Tipos según la versión: mediaProjection desde Android 10; microphone solo desde Android 11.
+        var type = CompatApi.fgsTypeMediaProjection()
+        if (mic) type = type or CompatApi.fgsTypeMicrophone()
         try {
             ServiceCompat.startForeground(this, NOTIFICATION_ID, buildNotification("Preparando grabación…"), type)
         } catch (t: Throwable) {
@@ -231,6 +235,8 @@ class ScreenRecorderService : Service() {
         return b.build()
     }
 
+    // POST_NOTIFICATIONS se comprueba con Permissions.hasNotifications antes de notificar.
+    @SuppressLint("MissingPermission")
     private fun updateNotification() {
         if (!Permissions.hasNotifications(this)) return
         runCatching { NotificationManagerCompat.from(this).notify(NOTIFICATION_ID, buildNotification()) }

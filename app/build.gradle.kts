@@ -32,14 +32,14 @@ android {
 
     defaultConfig {
         applicationId = "com.turbooptimizer"
-        minSdk = 33          // Android 13
-        targetSdk = 36       // Android 16
+        minSdk = 29          // Android 10 (API 29): mínimo soportado
+        targetSdk = 36       // Android 16: APIs y comportamiento de la versión más reciente
         versionCode = 1
         versionName = "1.0.0"
 
-        // La app es 100 % Kotlin/JVM (sin código nativo), por lo que funciona en ARM64.
-        // Si en el futuro se añaden librerías nativas, solo se empaquetará arm64-v8a.
-        ndk { abiFilters += listOf("arm64-v8a") }
+        // La app es 100 % Kotlin/JVM (sin código nativo propio). Solo se empaquetan las ABI ARM:
+        // armeabi-v7a (32 bits) y arm64-v8a (64 bits). Sin x86/x86_64.
+        ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
     }
 
     buildTypes {

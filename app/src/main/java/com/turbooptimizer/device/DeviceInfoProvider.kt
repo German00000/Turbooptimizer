@@ -25,6 +25,7 @@ import android.os.PowerManager
 import android.os.storage.StorageManager
 import android.view.Display
 import com.turbooptimizer.monitor.SystemSnapshot
+import com.turbooptimizer.util.CompatApi
 import com.turbooptimizer.util.SysFiles
 import com.turbooptimizer.util.formatBytes
 import kotlinx.coroutines.Dispatchers
@@ -56,6 +57,9 @@ data class DeviceSummary(
  * Recopila información de hardware y software usando solo APIs públicas y propiedades legibles.
  * No se recopilan identificadores personales (IMEI, número de serie, cuentas) ni se envía nada.
  */
+/** Constante de PackageManager.FEATURE_VULKAN_DEQP_LEVEL (API 30), escrita como literal para compilar en API 29. */
+private const val VULKAN_DEQP_LEVEL = "android.hardware.vulkan.deqp.level"
+
 class DeviceInfoProvider(private val context: Context) {
 
     private val pm = context.packageManager
@@ -84,8 +88,8 @@ class DeviceInfoProvider(private val context: Context) {
     }
 
     fun socName(): String {
-        val model = Build.SOC_MODEL.takeIf { it.isNotBlank() && it != Build.UNKNOWN }
-        val maker = Build.SOC_MANUFACTURER.takeIf { it.isNotBlank() && it != Build.UNKNOWN }
+        val model = CompatApi.socModel()
+        val maker = CompatApi.socManufacturer()
         val platform = SysFiles.prop("ro.board.platform") ?: SysFiles.prop("ro.hardware.chipname") ?: SysFiles.prop("ro.chipname")
         return listOfNotNull(maker, model).joinToString(" ").ifBlank { platform ?: Build.HARDWARE }
     }
@@ -290,7 +294,7 @@ class DeviceInfoProvider(private val context: Context) {
         val features = pm.systemAvailableFeatures
         val vkVersion = features.firstOrNull { it.name == PackageManager.FEATURE_VULKAN_HARDWARE_VERSION }?.version
         val vkLevel = features.firstOrNull { it.name == PackageManager.FEATURE_VULKAN_HARDWARE_LEVEL }?.version
-        val deqp = features.firstOrNull { it.name == PackageManager.FEATURE_VULKAN_DEQP_LEVEL }?.version
+        val deqp = features.firstOrNull { it.name == VULKAN_DEQP_LEVEL }?.version
         val vk = vkVersion?.let { "${it shr 22}.${(it shr 12) and 0x3ff}.${it and 0xfff}" }
         return InfoSection(
             "Gráficos (GPU)",
@@ -359,7 +363,7 @@ class DeviceInfoProvider(private val context: Context) {
     }
 
     private fun battery(snapshot: SystemSnapshot?): InfoSection {
-        val intent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED), Context.RECEIVER_EXPORTED)
+        val intent = CompatApi.stickyBatteryIntent(context)
         val bm = context.getSystemService(BatteryManager::class.java)
         val power = context.getSystemService(PowerManager::class.java)
         val cycles = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
@@ -394,10 +398,10 @@ class DeviceInfoProvider(private val context: Context) {
         val bt = context.getSystemService(BluetoothManager::class.java)?.adapter
         val nfc = runCatching { NfcAdapter.getDefaultAdapter(context) }.getOrNull()
         val wifiStd = buildList {
-            if (runCatching { wifi.isWifiStandardSupported(ScanResult.WIFI_STANDARD_11N) }.getOrDefault(false)) add("Wi-Fi 4")
-            if (runCatching { wifi.isWifiStandardSupported(ScanResult.WIFI_STANDARD_11AC) }.getOrDefault(false)) add("Wi-Fi 5")
-            if (runCatching { wifi.isWifiStandardSupported(ScanResult.WIFI_STANDARD_11AX) }.getOrDefault(false)) add("Wi-Fi 6")
-            if (runCatching { wifi.isWifiStandardSupported(ScanResult.WIFI_STANDARD_11BE) }.getOrDefault(false)) add("Wi-Fi 7")
+            if (CompatApi.wifiStandardSupported(wifi, ScanResult.WIFI_STANDARD_11N)) add("Wi-Fi 4")
+            if (CompatApi.wifiStandardSupported(wifi, ScanResult.WIFI_STANDARD_11AC)) add("Wi-Fi 5")
+            if (CompatApi.wifiStandardSupported(wifi, ScanResult.WIFI_STANDARD_11AX)) add("Wi-Fi 6")
+            if (CompatApi.wifiStandardSupported(wifi, ScanResult.WIFI_STANDARD_11BE)) add("Wi-Fi 7")
         }
         return InfoSection(
             "Conectividad",
@@ -406,7 +410,7 @@ class DeviceInfoProvider(private val context: Context) {
                 "Wi-Fi activado" to if (runCatching { wifi.isWifiEnabled }.getOrDefault(false)) "Sí" else "No",
                 "Estándares Wi-Fi" to wifiStd.joinToString(", ").ifBlank { "N/D" },
                 "Banda 5 GHz" to if (runCatching { wifi.is5GHzBandSupported }.getOrDefault(false)) "Sí" else "No",
-                "Banda 6 GHz" to if (runCatching { wifi.is6GHzBandSupported }.getOrDefault(false)) "Sí" else "No",
+                "Banda 6 GHz" to if (CompatApi.is6GHzBandSupported(wifi)) "Sí" else "No",
                 "Wi-Fi Direct" to has(PackageManager.FEATURE_WIFI_DIRECT),
                 "Bluetooth" to if (bt != null) "Sí" else "No",
                 "Bluetooth LE" to has(PackageManager.FEATURE_BLUETOOTH_LE),

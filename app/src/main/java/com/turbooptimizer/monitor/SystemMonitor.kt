@@ -112,8 +112,10 @@ data class SystemSnapshot(
  * Lee métricas mediante APIs públicas y, cuando Shizuku está activo, mediante lecturas de solo
  * lectura permitidas (/proc/stat, cpufreq, dumpsys thermalservice). Nada se envía fuera del dispositivo.
  *
- * Cadencia: [stream] emite ~1 vez por segundo. Las lecturas pesadas (Shizuku) tienen su propia
- * cadencia: temperatura cada [THERMAL_EVERY] ticks, almacenamiento cada [STORAGE_EVERY] ticks.
+ * Cadencia: [stream] emite cada `interval()` ms (1 s con la app visible, más lento si no). Las lecturas
+ * más costosas o que cambian poco tienen su propia cadencia en ticks: temperatura cada [THERMAL_EVERY],
+ * batería cada [BATTERY_EVERY], red cada [NETWORK_EVERY] y almacenamiento cada [STORAGE_EVERY].
+ * Lo que no cambia (rutas de cpufreq, Hz máximos de la pantalla) se calcula una sola vez.
  */
 class SystemMonitor(private val context: Context, private val shizuku: ShizukuManager) {
 
@@ -135,14 +137,32 @@ class SystemMonitor(private val context: Context, private val shizuku: ShizukuMa
     private var thermalAt = Int.MIN_VALUE
     private var cachedThermal: ThermalReadings? = null
     private var cachedStorage: Pair<Long, Long>? = null
+    private var cachedBattery: BatteryRead? = null
+    private var cachedNetwork: NetworkStatus? = null
+    private var maxScreenHzCache: Float? = null
+    private val batteryFilter = IntentFilter(Intent.ACTION_BATTERY_CHANGED)
+    private val freqPaths = Array(cores) { "/sys/devices/system/cpu/cpu$it/cpufreq/scaling_cur_freq" }
+
+    /** Valores del broadcast fijo de batería (cambian despacio: se releen cada [BATTERY_EVERY] ticks). */
+    private class BatteryRead(
+        val percent: Int,
+        val status: Int,
+        val plugged: Int,
+        val health: Int,
+        val tempC: Float?,
+        val voltageMv: Int?,
+    )
 
     /** Último mensaje publicado por cada métrica; evita repetir el mismo log cada segundo. */
     private val reported = HashMap<String, String>()
 
-    fun stream(intervalMs: Long = 1_000L): Flow<SystemSnapshot> = flow {
+    fun stream(intervalMs: Long = 1_000L): Flow<SystemSnapshot> = stream { intervalMs }
+
+    /** Igual que [stream] pero el intervalo se evalúa en cada vuelta (cambia con la visibilidad de la app). */
+    fun stream(interval: () -> Long): Flow<SystemSnapshot> = flow {
         while (currentCoroutineContext().isActive) {
             emit(snapshot())
-            delay(intervalMs)
+            delay(interval())
         }
     }.flowOn(Dispatchers.IO)
 
@@ -152,15 +172,7 @@ class SystemMonitor(private val context: Context, private val shizuku: ShizukuMa
         tick++
         val mem = memoryInfo()
         val storage = cachedStorage?.takeUnless { tick % STORAGE_EVERY == 1 } ?: readStorage().also { cachedStorage = it }
-        val b = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED), Context.RECEIVER_EXPORTED)
-        val level = b?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
-        val scale = b?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
-        val status = b?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
-        val plugged = b?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0
-        val health = b?.getIntExtra(BatteryManager.EXTRA_HEALTH, 0) ?: 0
-        // EXTRA_TEMPERATURE llega en décimas de grado (p. ej. 312 = 31,2 °C).
-        val temp = b?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)?.takeIf { it != Int.MIN_VALUE }?.div(10f)
-        val voltage = b?.getIntExtra(BatteryManager.EXTRA_VOLTAGE, -1)?.takeIf { it > 0 }
+        val bat = cachedBattery?.takeUnless { tick % BATTERY_EVERY == 1 } ?: readBattery().also { cachedBattery = it }
         // BATTERY_PROPERTY_CURRENT_NOW: µA en la mayoría de dispositivos (negativo = descarga); algunos informan mA.
         val current = runCatching { battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW) }.getOrNull()
             ?.takeIf { it != Int.MIN_VALUE && it != 0 }
@@ -176,6 +188,7 @@ class SystemMonitor(private val context: Context, private val shizuku: ShizukuMa
         }
 
         val (screenHz, maxScreenHz) = screenRates()
+        val net = cachedNetwork?.takeUnless { tick % NETWORK_EVERY == 1 } ?: network().also { cachedNetwork = it }
 
         SystemSnapshot(
             timestamp = System.currentTimeMillis(),
@@ -184,13 +197,13 @@ class SystemMonitor(private val context: Context, private val shizuku: ShizukuMa
             lowMemory = mem.lowMemory,
             storageTotal = storage.first,
             storageFree = storage.second,
-            batteryPercent = if (level >= 0 && scale > 0) (level * 100 / scale).coerceIn(0, 100) else -1,
-            batteryStatus = batteryStatusLabel(status),
-            charging = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL,
-            plugged = pluggedLabel(plugged),
-            batteryHealth = healthLabel(health),
-            batteryTempC = temp,
-            batteryVoltageMv = voltage,
+            batteryPercent = bat.percent,
+            batteryStatus = batteryStatusLabel(bat.status),
+            charging = bat.status == BatteryManager.BATTERY_STATUS_CHARGING || bat.status == BatteryManager.BATTERY_STATUS_FULL,
+            plugged = pluggedLabel(bat.plugged),
+            batteryHealth = healthLabel(bat.health),
+            batteryTempC = bat.tempC,
+            batteryVoltageMv = bat.voltageMv,
             batteryCurrentMa = current,
             thermalStatus = power.currentThermalStatus,
             thermalHeadroom = headroom,
@@ -198,17 +211,34 @@ class SystemMonitor(private val context: Context, private val shizuku: ShizukuMa
             cpuUsagePercent = cpuUsage(),
             cpuFreqsMhz = cpuFreqs(),
             gpuLoadPercent = gpuLoad(),
-            network = network(),
+            network = net,
             screenHz = screenHz,
             maxScreenHz = maxScreenHz,
         )
     }
 
-    /** Hz actuales y máximos de la pantalla (API pública; no son FPS). */
+    /** Broadcast fijo ACTION_BATTERY_CHANGED (sin registrar receptor: registerReceiver con null). */
+    private fun readBattery(): BatteryRead {
+        val b = context.registerReceiver(null, batteryFilter, Context.RECEIVER_EXPORTED)
+        val level = b?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+        val scale = b?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
+        return BatteryRead(
+            percent = if (level >= 0 && scale > 0) (level * 100 / scale).coerceIn(0, 100) else -1,
+            status = b?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1,
+            plugged = b?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0,
+            health = b?.getIntExtra(BatteryManager.EXTRA_HEALTH, 0) ?: 0,
+            // EXTRA_TEMPERATURE llega en décimas de grado (p. ej. 312 = 31,2 °C).
+            tempC = b?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)?.takeIf { it != Int.MIN_VALUE }?.div(10f),
+            voltageMv = b?.getIntExtra(BatteryManager.EXTRA_VOLTAGE, -1)?.takeIf { it > 0 },
+        )
+    }
+
+    /** Hz actuales y máximos de la pantalla (API pública; no son FPS). Los máximos se leen una vez. */
     private fun screenRates(): Pair<Float?, Float?> {
         val d = displays?.getDisplay(Display.DEFAULT_DISPLAY) ?: return null to null
         val current = runCatching { d.mode.refreshRate }.getOrNull()?.takeIf { it > 0f }
-        val max = runCatching { d.supportedModes.maxOfOrNull { it.refreshRate } }.getOrNull()?.takeIf { it > 0f }
+        val max = maxScreenHzCache ?: runCatching { d.supportedModes.maxOfOrNull { it.refreshRate } }.getOrNull()
+            ?.takeIf { it > 0f }?.also { maxScreenHzCache = it }
         return current to max
     }
 
@@ -261,9 +291,8 @@ class SystemMonitor(private val context: Context, private val shizuku: ShizukuMa
     }
 
     private suspend fun cpuFreqs(): List<Int?> {
-        val paths = (0 until cores).map { "/sys/devices/system/cpu/cpu$it/cpufreq/scaling_cur_freq" }
         if (directFreq != false) {
-            val values = paths.map { SysFiles.readLong(it) }
+            val values = freqPaths.map { SysFiles.readLong(it) }
             if (values.any { it != null }) {
                 directFreq = true
                 return values.map { v -> v?.let { (it / 1000).toInt() } }
@@ -271,7 +300,7 @@ class SystemMonitor(private val context: Context, private val shizuku: ShizukuMa
             directFreq = false
         }
         if (!shizuku.isReady) return List(cores) { null }
-        val r = shizuku.exec(ShellCommands.cat(paths), 3_000)
+        val r = shizuku.exec(ShellCommands.cat(freqPaths.asList()), 3_000)
         val numbers = r.stdout.lines().mapNotNull { it.trim().toLongOrNull() }
         return if (numbers.size == cores) numbers.map { (it / 1000).toInt() }
         else List(cores) { i -> numbers.getOrNull(i)?.let { (it / 1000).toInt() } }
@@ -299,7 +328,7 @@ class SystemMonitor(private val context: Context, private val shizuku: ShizukuMa
             else if (shizuku.isReady) shizuku.exec(ShellCommands.cat(listOf(path)), 2_000).stdout
             else null
             ) ?: return null
-        val nums = Regex("\\d+").findAll(text).mapNotNull { it.value.toLongOrNull() }.toList()
+        val nums = DIGITS.findAll(text).mapNotNull { it.value.toLongOrNull() }.toList()
         return when {
             path.endsWith("gpubusy") && nums.size >= 2 -> if (nums[1] > 0) nums[0] * 100f / nums[1] else 0f
             nums.isNotEmpty() -> nums[0].toFloat().coerceIn(0f, 100f)
@@ -410,5 +439,10 @@ class SystemMonitor(private val context: Context, private val shizuku: ShizukuMa
         const val THERMAL_EVERY = 3
         /** Almacenamiento cada 30 ticks (~30 s): cambia poco y no hace falta leerlo cada segundo. */
         const val STORAGE_EVERY = 30
+        /** Batería cada 5 ticks (~5 s): nivel, estado y temperatura de batería cambian despacio. */
+        const val BATTERY_EVERY = 5
+        /** Red cada 5 ticks (~5 s): tipo de conexión e IP local. */
+        const val NETWORK_EVERY = 5
+        val DIGITS = Regex("\\d+")
     }
 }

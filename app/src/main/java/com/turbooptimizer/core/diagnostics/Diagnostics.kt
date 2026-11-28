@@ -39,11 +39,18 @@ object Diagnostics {
     const val CAPACITY = 2_000
 
     private val lock = Any()
-    private val items = ArrayDeque<DiagEntry>()
-    private val _entries = MutableStateFlow<List<DiagEntry>>(emptyList())
+    // Capacidad reservada de una vez: el búfer circular no se redimensiona al llenarse.
+    private val items = ArrayDeque<DiagEntry>(CAPACITY)
+    private val _version = MutableStateFlow(0L)
 
-    /** Entradas en orden cronológico (la más antigua primero). */
-    val entries: StateFlow<List<DiagEntry>> = _entries.asStateFlow()
+    /**
+     * Contador que cambia con cada entrada nueva o al borrar. La lista no se copia en cada registro
+     * (durante una partida hay varios por segundo): solo se copia con [snapshot] cuando alguien la muestra.
+     */
+    val version: StateFlow<Long> = _version.asStateFlow()
+
+    /** Copia de las entradas en orden cronológico (la más antigua primero). */
+    fun snapshot(): List<DiagEntry> = synchronized(lock) { items.toList() }
 
     fun d(component: String, message: String) = record(DiagLevel.DEBUG, component, message)
     fun i(component: String, message: String) = record(DiagLevel.INFO, component, message)
@@ -60,14 +67,14 @@ object Diagnostics {
         synchronized(lock) {
             if (items.size == CAPACITY) items.removeFirst()
             items.addLast(entry)
-            _entries.value = items.toList()
+            _version.value++
         }
         emitToLogcat(level, component, text)
     }
 
     fun clear() = synchronized(lock) {
         items.clear()
-        _entries.value = emptyList()
+        _version.value++
     }
 
     /** Texto para copiar: cabecera (versión, dispositivo…) seguida de las líneas en orden cronológico. */

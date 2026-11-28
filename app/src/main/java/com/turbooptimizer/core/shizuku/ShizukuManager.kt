@@ -210,7 +210,9 @@ class ShizukuManager(private val context: Context) {
             try {
                 val result = ShellResult.decode(s.exec(cmd.toTypedArray(), timeoutMs))
                 val ms = (System.nanoTime() - startNs) / 1_000_000
-                if (result.isSuccess) Diagnostics.i(TAG, "Comando: $text → código 0 (${ms} ms)")
+                // Éxito en DEBUG: los comandos periódicos del monitor (varios por segundo en una partida)
+                // no deben desplazar los avisos y errores del registro en memoria.
+                if (result.isSuccess) Diagnostics.d(TAG, "Comando: $text → código 0 (${ms} ms)")
                 else Diagnostics.w(TAG, "Comando: $text → código ${result.exitCode} (${ms} ms): ${result.message}")
                 return@withContext result
             } catch (t: Throwable) {

@@ -11,7 +11,13 @@ object SysFiles {
         if (f.canRead()) f.readText().trim() else null
     }.getOrNull()
 
-    fun readLong(path: String): Long? = readText(path)?.trim()?.split(Regex("\\s+"))?.firstOrNull()?.toLongOrNull()
+    /** Primer número del archivo. Sin Regex ni listas: se llama varias veces por segundo (cpufreq). */
+    fun readLong(path: String): Long? {
+        val text = readText(path) ?: return null
+        var end = 0
+        while (end < text.length && !text[end].isWhitespace()) end++
+        return text.substring(0, end).toLongOrNull()
+    }
 
     @Volatile private var propsCache: Map<String, String>? = null
 

@@ -46,7 +46,9 @@ fun DiagnosticsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
-    val entries by Diagnostics.entries.collectAsStateWithLifecycle()
+    // Solo se copia la lista cuando cambia y mientras la pantalla está visible.
+    val version by Diagnostics.version.collectAsStateWithLifecycle()
+    val entries = remember(version) { Diagnostics.snapshot() }
     val shizuku by (context.applicationContext as TurboApp).container.shizuku.state.collectAsStateWithLifecycle()
     var onlyIssues by remember { mutableStateOf(true) }
 

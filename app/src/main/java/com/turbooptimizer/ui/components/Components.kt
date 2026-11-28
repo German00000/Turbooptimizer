@@ -283,9 +283,18 @@ fun EmptyState(text: String, modifier: Modifier = Modifier) {
 
 // ---------------- Iconos de apps ----------------
 
+/**
+ * Iconos de apps ya rasterizados. Antes: hasta 250 iconos de 96×96 ARGB (≈ 9 MB).
+ * Ahora el límite es por bytes (≈ 3 MB, unos 80 iconos: más que los visibles en pantalla) y la caché
+ * se vacía cuando la interfaz se oculta ([com.turbooptimizer.TurboApp.onTrimMemory]).
+ */
 object AppIconCache {
-    private val cache = LruCache<String, ImageBitmap>(250)
+    private const val MAX_BYTES = 3 * 1024 * 1024
+    private val cache = object : LruCache<String, ImageBitmap>(MAX_BYTES) {
+        override fun sizeOf(key: String, value: ImageBitmap): Int = value.width * value.height * 4
+    }
     fun peek(pkg: String): ImageBitmap? = cache[pkg]
+    fun clear() = cache.evictAll()
     fun load(ctx: Context, pkg: String): ImageBitmap? = cache[pkg] ?: runCatching {
         ctx.packageManager.getApplicationIcon(pkg).toBitmap(96, 96).asImageBitmap()
     }.getOrNull()?.also { cache.put(pkg, it) }

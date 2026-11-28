@@ -21,12 +21,16 @@ android {
         }
     }
 
+    // keystore.properties NO está en el repositorio (contiene contraseñas). Sin él
+    // (p. ej. en CI) no se crea la configuración de firma y solo se compila debug.
     signingConfigs {
-        create("release") {
-            storeFile = rootProject.file(keystoreProperties["storeFile"] as String)
-            storePassword = keystoreProperties["storePassword"] as String
-            keyAlias = keystoreProperties["keyAlias"] as String
-            keyPassword = keystoreProperties["keyPassword"] as String
+        if (keystorePropertiesFile.exists()) {
+            create("release") {
+                storeFile = rootProject.file(keystoreProperties["storeFile"] as String)
+                storePassword = keystoreProperties["storePassword"] as String
+                keyAlias = keystoreProperties["keyAlias"] as String
+                keyPassword = keystoreProperties["keyPassword"] as String
+            }
         }
     }
 
@@ -52,7 +56,9 @@ android {
             )
             // Firma con la clave de depuración para poder instalar el APK release
             // directamente. Sustitúyela por tu propia keystore para distribuir.
-            signingConfig = signingConfigs.getByName("release")
+            if (keystorePropertiesFile.exists()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 

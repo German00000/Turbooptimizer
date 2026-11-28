@@ -10,3 +10,7 @@
 .cxx/
 *.keystore
 *.jks
+# Credenciales de firma: nunca al repositorio (copias locales en el PC)
+/keystore.properties
+/keystore.propertiesy
+/keystore/

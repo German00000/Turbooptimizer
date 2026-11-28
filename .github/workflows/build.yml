@@ -20,7 +20,7 @@ jobs:
 
       # Instala cmdline-tools y define ANDROID_HOME
       - name: Configurar Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
 
       # Acepta las licencias y instala solo lo que usa TurboOptimizer:
       #  - platforms;android-36  -> compileSdk = 36 / targetSdk = 36

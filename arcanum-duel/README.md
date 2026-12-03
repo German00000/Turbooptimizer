@@ -111,6 +111,9 @@ godot --headless --path . -s res://tests/ui_smoke_test.gd
 # Capturas reales de pantalla (necesita pantalla o Xvfb)
 xvfb-run -a godot --path . -s res://tests/screenshot_test.gd -- /ruta/de/salida
 
+# Tira de fotogramas de animación (anticipación, golpe, recuperación, magia)
+xvfb-run -a godot --path . -s res://tests/anim_strip_test.gd -- /ruta/de/salida
+
 # Red de extremo a extremo: levanta el relay, un anfitrión y un invitado,
 # y comprueba el emparejamiento por código y el intercambio de mensajes
 tests/run_net_test.sh /ruta/a/godot

@@ -269,6 +269,7 @@ func _handle_event(ev: Dictionary) -> void:
 				fx.ring(p, main_col, 14.0 * strength, 0.22)
 			if crit:
 				fx.float_text(p + Vector2(0, -30), "¡CRÍTICO! -%d" % int(ev.d), Color(1, 0.9, 0.3), 34, 0.9)
+				view.screen_flash(0.3)
 				Sfx.play("crit", 1.0, 2.0)
 			else:
 				fx.float_text(p + Vector2(0, -30), "-%d" % int(ev.d), Color(1, 1, 1), 26 + int(4 * strength), 0.8)
@@ -286,6 +287,7 @@ func _handle_event(ev: Dictionary) -> void:
 			fx.ring(p, Color(1, 0.9, 0.4), 30.0, 0.35)
 			fx.burst(p, Color(1, 0.95, 0.6), 22, 360.0, 0.35, 4.0)
 			fx.float_text(p + Vector2(0, -40), "¡PARADA!", Color(1, 0.95, 0.5), 36, 1.0)
+			view.screen_flash(0.2)
 			Sfx.play("parry")
 		"spawn":
 			fx.burst(p, main_col, 6, 120.0, 0.25, 3.0, 0.0)
@@ -312,6 +314,7 @@ func _handle_event(ev: Dictionary) -> void:
 			fx.burst(p, Color(0.7, 0.95, 1.0), 8, 140.0, 0.3, 3.0, 200.0)
 		"ko":
 			fx.burst(Vector2(0, C.FLOOR_Y - 120.0), Color(1, 0.8, 0.4), 60, 520.0, 0.9, 6.0, 120.0)
+			view.screen_flash(0.7)
 			Sfx.play("ko")
 		"round":
 			Sfx.play("round")

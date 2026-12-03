@@ -1,0 +1,38 @@
+; Engine configuration file.
+; Arcanum Duel - juego de peleas 2D original (Godot 4.4, GDScript).
+
+config_version=5
+
+[application]
+
+config/name="Arcanum Duel"
+config/description="Peleas 2D de magia y caballeros. Contenido original."
+run/main_scene="res://scenes/main.tscn"
+config/features=PackedStringArray("4.4", "GL Compatibility")
+config/icon="res://icon.svg"
+
+[autoload]
+
+Game="*res://autoload/game.gd"
+Sfx="*res://audio/sfx_bank.gd"
+Net="*res://network/net.gd"
+
+[display]
+
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+window/handheld/orientation=4
+
+[physics]
+
+common/physics_ticks_per_second=60
+common/max_physics_steps_per_frame=4
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+textures/canvas_textures/default_texture_filter=1
+environment/defaults/default_clear_color=Color(0.04, 0.03, 0.08, 1)

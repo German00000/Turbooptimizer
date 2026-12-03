@@ -1,0 +1,23 @@
+# Caché y datos locales de Godot
+.godot/
+*.tmp
+*.translation
+
+# Salidas de exportación
+build/
+*.apk
+*.aab
+*.x86_64
+*.exe
+*.pck
+
+# Ajustes y progreso del usuario (si alguna vez se guardan en el proyecto)
+user/
+settings.cfg
+progress.json
+
+# Herramientas del sistema
+.DS_Store
+Thumbs.db
+*.keystore
+*.jks
